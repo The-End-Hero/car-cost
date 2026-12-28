@@ -10,7 +10,7 @@ export interface CarFinancialAnalyzerInput {
   price: number;
   /** 首付（元） */
   downPayment: number;
-  /** 购置税、首年保险、上牌等初始杂费（元） */
+  /** 购置税、上牌等初始杂费（元）；不含首年保险（首年保险计入 monthlyOpEx） */
   taxAndInsurance: number;
   /** 选配费用（元），购车时一次性支付，多数选配保值率低于车体 */
   optionCost?: number;
@@ -79,6 +79,10 @@ function monthlyPaymentAnnuity(
   months: number
 ): number {
   if (principal <= 0 || months <= 0) return 0;
+  // 0 利率时等额本息公式分母为 0，退化为本金按月平摊
+  if (annualRate === 0) {
+    return divide(principal, months) as number;
+  }
   const r = divide(annualRate, 12) as number;
   const factor = pow(add(1, r), months) as number;
   return divide(
@@ -139,7 +143,11 @@ export function calculateCarFinancial(
 
   const months = multiply(analysisYears, 12) as number;
   const monthlyInvRate = divide(marketReturnRate, 12) as number;
-  const loanAmount = max(0, subtract(price, downPayment)) as number;
+  const remainingPrice = max(0, subtract(price, downPayment)) as number;
+  // 无贷款（loanMonths <= 0）时剩余车价需在购车时一次付清，避免这笔钱凭空消失
+  const loanAmount = loanMonths > 0 ? remainingPrice : 0;
+  const upfrontCarPayment =
+    loanMonths > 0 ? downPayment : (max(downPayment, price) as number);
   const monthlyPay =
     loanAmount > 0 && loanMonths > 0
       ? monthlyPaymentAnnuity(loanAmount, annualLoanRate, loanMonths)
@@ -165,7 +173,7 @@ export function calculateCarFinancial(
   };
 
   const initialOutflow = add(
-    add(downPayment, taxAndInsurance),
+    add(upfrontCarPayment, taxAndInsurance),
     optionCost
   ) as number;
   let totalNominalOutflow = initialOutflow;
@@ -236,6 +244,15 @@ export function calculateCarFinancial(
   }
 
   const finalResidualForNet = getResidualAtYear(analysisYears);
+  // 汇总残值拆分与期末总残值保持同一口径（residualByYear 已包含车辆 + 选配）
+  const optionResidualAtEnd =
+    optionCost > 0
+      ? (min(finalResidualForNet, finalOptionResidual) as number)
+      : 0;
+  const vehicleResidualAtEnd = max(
+    0,
+    subtract(finalResidualForNet, optionResidualAtEnd) as number
+  ) as number;
   const monthsAtEnd = min(months, loanMonths) as number;
   const loanRemainingAtEnd = getLoanRemainingAtMonth(monthsAtEnd);
   const netWealthLoss = add(
@@ -251,8 +268,8 @@ export function calculateCarFinancial(
   return {
     summary: {
       totalOutflow: totalNominalOutflow,
-      vehicleResidual: finalVehicleValue,
-      optionResidual: finalOptionResidual,
+      vehicleResidual: vehicleResidualAtEnd,
+      optionResidual: optionResidualAtEnd,
       lostInvestmentGain,
       netWealthImpact: netWealthLoss,
       loanRemainingAtEnd,

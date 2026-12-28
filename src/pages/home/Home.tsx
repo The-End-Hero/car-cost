@@ -15,6 +15,10 @@ import {
   calculateCarFinancial,
   type CarFinancialResult,
 } from "@/utils/carFinancialAnalyzer";
+import {
+  buildResidualByYearArray,
+  validateDepreciationRates,
+} from "@/utils/residualRate";
 import { snapdom } from "@zumer/snapdom";
 import { add, divide, min, max, multiply, round, subtract } from "mathjs";
 
@@ -45,90 +49,6 @@ function formatMoney(n: number) {
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(n);
-}
-
-/**
- * 最低残值率（约等于报废价格）
- * 基于中国市场：
- * - 燃油车整备质量约 1.2-1.5 吨，废钢价格约 2000-3000 元/吨，报废价约 2400-4500 元
- * - 新能源车整备质量约 1.8-2.2 吨（电池重），加上电池回收价值，报废价约 4000-8000 元
- * - 20 万左右的新能源车，报废价约 5000-8000 元，残值率约 2.5-4%
- * 取 3% 作为最低残值率，适用于大多数乘用车
- */
-const MIN_RESIDUAL_RATE = 0.03;
-
-/**
- * 8 年后每年残值衰减率
- * 根据中国汽车流通协会数据，8 年以上车辆每年残值率下降约 1-2%
- * 取 1.5% 作为中间值
- */
-const POST_8_DECAY_RATE = 0.015;
-
-/**
- * 根据 3/5/8 年折旧率做分段线性插值，得到指定年份末的车辆残值率（0~1）
- * 已知点：(0, 0.95) 即购车后马上当二手卖约 95%，(3, 1-r3), (5, 1-r5), (8, 1-r8)
- * year > 8 时继续衰减，最低不低于 MIN_RESIDUAL_RATE（约报废价格）
- */
-function interpolateResidualRate(
-  year: number,
-  depreciationRate3: number,
-  depreciationRate5: number,
-  depreciationRate8: number
-): number {
-  const r0 = 0.95;
-  const r3 = max(0, subtract(1, depreciationRate3) as number) as number;
-  const r5 = max(0, subtract(1, depreciationRate5) as number) as number;
-  const r8 = max(0, subtract(1, depreciationRate8) as number) as number;
-  if (year <= 0) return r0;
-  if (year <= 3) {
-    return add(r0, multiply(divide(subtract(r3, r0), 3), year)) as number;
-  }
-  if (year <= 5) {
-    return add(r3, multiply(divide(subtract(r5, r3), 2), subtract(year, 3) as number)) as number;
-  }
-  if (year <= 8) {
-    return add(r5, multiply(divide(subtract(r8, r5), 3), subtract(year, 5) as number)) as number;
-  }
-  // 8 年后继续衰减，最低不低于报废价格
-  const yearsAfter8 = subtract(year, 8) as number;
-  const decayedRate = subtract(r8, multiply(yearsAfter8, POST_8_DECAY_RATE)) as number;
-  return max(MIN_RESIDUAL_RATE, decayedRate) as number;
-}
-
-function buildResidualByYearArray(
-  price: number,
-  depreciationRate3: number,
-  depreciationRate5: number,
-  depreciationRate8: number,
-  analysisYears: number,
-  optionCost: number,
-  optionResidualRate: number
-): number[] {
-  const rateAtEnd = interpolateResidualRate(
-    analysisYears,
-    depreciationRate3,
-    depreciationRate5,
-    depreciationRate8
-  );
-  const arr: number[] = [];
-  for (let year = 0; year <= analysisYears; year++) {
-    const rate = interpolateResidualRate(
-      year,
-      depreciationRate3,
-      depreciationRate5,
-      depreciationRate8
-    );
-    const vehicleResidual = multiply(price, rate) as number;
-    const optionResidual =
-      optionCost > 0 && rateAtEnd > 0
-        ? (multiply(
-            multiply(optionCost, divide(rate, rateAtEnd)),
-            optionResidualRate
-          ) as number)
-        : 0;
-    arr.push(add(vehicleResidual, optionResidual) as number);
-  }
-  return arr;
 }
 
 interface FormValues {
@@ -240,8 +160,8 @@ const Home = () => {
      const maintenanceFeePerYear = vals.maintenanceFeePerYear ?? DEFAULT_MAINTENANCE_FEE_PER_YEAR;
      const violationAccidentFeePerYear = vals.violationAccidentFeePerYear ?? DEFAULT_VIOLATION_ACCIDENT_FEE_PER_YEAR;
      const energyCostPerKm = vals.energyCostPerKm ?? DEFAULT_ENERGY_COST_PER_KM;
-    if (price <= 0 || ins <= 0 || mileage <= 0) return null;
-    if (r3 < 0 || r3 > 1 || r5 < 0 || r5 > 1 || r8 < 0 || r8 > 1) return null;
+    if (price <= 0 || ins < 0 || mileage <= 0) return null;
+    if (validateDepreciationRates(r3, r5, r8) !== null) return null;
     return calcCarCost({
       price,
       depreciationRate3: r3,
@@ -296,8 +216,13 @@ const Home = () => {
       downPayment < 0 ||
       initialOneTimeFee < 0 ||
       loanMonths < 0 ||
+      !Number.isInteger(loanMonths) ||
       computedMonthlyOpEx < 0 ||
       analysisYears < 1 ||
+      !Number.isInteger(analysisYears) ||
+      validateDepreciationRates(depreciationRate3, depreciationRate5, depreciationRate8) !==
+        null ||
+      (loanMonths === 0 && downPayment < price) ||
       optionCost < 0 ||
       (optionCost > 0 && (optionResidualRate < 0 || optionResidualRate > 1))
     )
@@ -537,14 +462,35 @@ const Home = () => {
           <Form.Item
             name="depreciationRate3"
             label="3 年折旧率"
+            dependencies={["depreciationRate5"]}
             rules={[
               { required: true, message: "请输入 3 年折旧率" },
-              { type: "number", min: 0, max: 1, message: "折旧率须在 0–1 之间" },
+              {
+                type: "number",
+                min: 0.05,
+                max: 1,
+                message: "3 年折旧率须在 0.05–1 之间（新车落地残值按 95% 计）",
+              },
+              {
+                validator: (_, value) => {
+                  const r5 = form.getFieldValue("depreciationRate5") as number | undefined;
+                  if (
+                    typeof value === "number" &&
+                    typeof r5 === "number" &&
+                    value > r5
+                  ) {
+                    return Promise.reject(
+                      new Error("3 年折旧率不能大于 5 年折旧率")
+                    );
+                  }
+                  return Promise.resolve();
+                },
+              },
             ]}
           >
             <InputNumber
               style={{ width: INPUT_NUMBER_WIDTH }}
-              min={0}
+              min={0.05}
               max={1}
               step={0.01}
               suffix="如 0.5 表示 50%"
@@ -553,9 +499,28 @@ const Home = () => {
           <Form.Item
             name="depreciationRate5"
             label="5 年折旧率"
+            dependencies={["depreciationRate3", "depreciationRate8"]}
             rules={[
               { required: true, message: "请输入 5 年折旧率" },
               { type: "number", min: 0, max: 1, message: "折旧率须在 0–1 之间" },
+              {
+                validator: (_, value) => {
+                  const r3 = form.getFieldValue("depreciationRate3") as number | undefined;
+                  const r8 = form.getFieldValue("depreciationRate8") as number | undefined;
+                  if (typeof value !== "number") return Promise.resolve();
+                  if (typeof r3 === "number" && value < r3) {
+                    return Promise.reject(
+                      new Error("5 年折旧率不能小于 3 年折旧率")
+                    );
+                  }
+                  if (typeof r8 === "number" && value > r8) {
+                    return Promise.reject(
+                      new Error("5 年折旧率不能大于 8 年折旧率")
+                    );
+                  }
+                  return Promise.resolve();
+                },
+              },
             ]}
           >
             <InputNumber
@@ -569,15 +534,36 @@ const Home = () => {
           <Form.Item
             name="depreciationRate8"
             label="8 年折旧率"
+            dependencies={["depreciationRate5"]}
             rules={[
               { required: true, message: "请输入 8 年折旧率" },
-              { type: "number", min: 0, max: 1, message: "折旧率须在 0–1 之间" },
+              {
+                type: "number",
+                min: 0,
+                max: 0.97,
+                message: "8 年折旧率须在 0–0.97 之间（残值率最低 3%）",
+              },
+              {
+                validator: (_, value) => {
+                  const r5 = form.getFieldValue("depreciationRate5") as number | undefined;
+                  if (
+                    typeof value === "number" &&
+                    typeof r5 === "number" &&
+                    value < r5
+                  ) {
+                    return Promise.reject(
+                      new Error("8 年折旧率不能小于 5 年折旧率")
+                    );
+                  }
+                  return Promise.resolve();
+                },
+              },
             ]}
           >
             <InputNumber
               style={{ width: INPUT_NUMBER_WIDTH }}
               min={0}
-              max={1}
+              max={0.97}
               step={0.01}
               suffix="如 0.8 表示 80%"
             />
@@ -645,7 +631,7 @@ const Home = () => {
           <div className="mb-4 mt-6">
             <Typography.Title level={5}>现金流与机会成本参数（贷款、复利、残值）</Typography.Title>
             <p className="text-sm text-gray-500 dark:text-[var(--text-tertiary)] mb-3">
-              残值率由上方「5 年折旧率」自动推导（约等于 1 - 5 年折旧率），即使分析年数不是 5 年，也统一按这一期末残值率估算，无需单独填写。
+              残值率由上方 3/5/8 年折旧率分段插值得到（购车当年按 95%，8 年后每年衰减约 1.5%，最低 3%），期末残值按所选分析年数对应的插值残值计算，无需单独填写。
             </p>
             <Form.Item
               name="downPayment"
@@ -679,9 +665,38 @@ const Home = () => {
             <Form.Item
               name="loanMonths"
               label="贷款月数"
-              rules={[{ required: true }, { type: "number", min: 0 }]}
+              dependencies={["downPayment", "price"]}
+              rules={[
+                { required: true },
+                { type: "number", min: 0 },
+                {
+                  validator: (_, value) => {
+                    const downPayment = form.getFieldValue("downPayment") as
+                      | number
+                      | undefined;
+                    const price = form.getFieldValue("price") as number | undefined;
+                    if (
+                      value === 0 &&
+                      typeof downPayment === "number" &&
+                      typeof price === "number" &&
+                      downPayment < price
+                    ) {
+                      return Promise.reject(
+                        new Error("无贷款时首付需覆盖车价")
+                      );
+                    }
+                    return Promise.resolve();
+                  },
+                },
+              ]}
             >
-              <InputNumber style={{ width: INPUT_NUMBER_WIDTH }} min={0} suffix="月" />
+              <InputNumber
+                style={{ width: INPUT_NUMBER_WIDTH }}
+                min={0}
+                step={1}
+                precision={0}
+                suffix="月"
+              />
             </Form.Item>
             <Form.Item
               name="annualLoanRate"
@@ -729,7 +744,13 @@ const Home = () => {
               rules={[{ required: true }, { type: "number", min: 1 }]}
               extra="8 年后残值继续衰减（每年约 1.5%），最低约 3%（报废价格，新能源车约 5000-8000 元）。"
             >
-              <InputNumber style={{ width: INPUT_NUMBER_WIDTH }} min={1} suffix="年" />
+              <InputNumber
+                style={{ width: INPUT_NUMBER_WIDTH }}
+                min={1}
+                step={1}
+                precision={0}
+                suffix="年"
+              />
             </Form.Item>
           </div>
           </Form>
