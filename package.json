@@ -13,7 +13,7 @@
     "preinstall": "npx only-allow pnpm"
   },
   "dependencies": {
-    "@fontsource/noto-sans-sc": "^5.3.2",
+    "@fontsource/noto-sans-sc": "^6.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "@xiping/react-components": "^1.0.107",
     "@zumer/snapdom": "^3.11.1",
