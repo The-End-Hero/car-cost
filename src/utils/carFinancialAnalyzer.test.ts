@@ -70,6 +70,82 @@ describe("carFinancialAnalyzer 计算", () => {
     expect(result.summary.optionResidual).toBe(0);
   });
 
+  it("0% 利率贷款应按本金/月数计算月供，不产生 NaN", () => {
+    const result = calculateCarFinancial(
+      {
+        price: 120000,
+        downPayment: 20000,
+        taxAndInsurance: 0,
+        loanMonths: 24,
+        annualLoanRate: 0,
+        monthlyOpEx: 0,
+        residualRate: 0.5,
+        marketReturnRate: 0.03,
+      },
+      2
+    );
+
+    const expectedMonthly = 100000 / 24;
+    expect(result.monthlyPayment).toBeCloseTo(expectedMonthly, 10);
+    expect(result.summary.totalOutflow).toBeCloseTo(
+      20000 + expectedMonthly * 24,
+      6
+    );
+    expect(result.summary.loanRemainingAtEnd).toBeCloseTo(0, 6);
+    expect(Number.isFinite(result.summary.netWealthImpact)).toBe(true);
+    for (const point of result.series) {
+      expect(Number.isFinite(point.netWealthLoss)).toBe(true);
+    }
+  });
+
+  it("传入 residualByYear 时，汇总残值拆分应与期末总残值一致", () => {
+    const result = calculateCarFinancial(
+      {
+        price: 200000,
+        downPayment: 200000,
+        taxAndInsurance: 0,
+        optionCost: 10000,
+        optionResidualRate: 0.2,
+        loanMonths: 0,
+        annualLoanRate: 0,
+        monthlyOpEx: 0,
+        residualRate: 0.4,
+        residualByYear: [200000, 180000, 160000],
+        marketReturnRate: 0,
+      },
+      2
+    );
+
+    expect(result.summary.totalResidualAtEnd).toBe(160000);
+    expect(result.summary.optionResidual).toBe(2000);
+    expect(result.summary.vehicleResidual).toBe(158000);
+    expect(
+      result.summary.vehicleResidual + result.summary.optionResidual
+    ).toBe(result.summary.totalResidualAtEnd);
+    expect(result.summary.netWealthImpact).toBeCloseTo(210000 - 160000, 6);
+  });
+
+  it("无贷款且首付小于车价时，应将剩余车价计入购车初始支出", () => {
+    const result = calculateCarFinancial(
+      {
+        price: 100000,
+        downPayment: 30000,
+        taxAndInsurance: 5000,
+        loanMonths: 0,
+        annualLoanRate: 0.05,
+        monthlyOpEx: 0,
+        residualRate: 0.5,
+        marketReturnRate: 0,
+      },
+      1
+    );
+
+    expect(result.monthlyPayment).toBe(0);
+    expect(result.summary.totalOutflow).toBe(105000);
+    expect(result.summary.loanRemainingAtEnd).toBe(0);
+    expect(result.summary.netWealthImpact).toBe(55000);
+  });
+
   it("residualByYear 应覆盖默认期末残值并影响每年净财富缩水", () => {
     const result = calculateCarFinancial(
       {
