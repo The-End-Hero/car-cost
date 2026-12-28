@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
 import { useThemeMode } from "@/hooks/useThemeMode";
 import { DESIGN_TOKENS } from "@/theme/tokens";
+import CostViewSwitch from "@/components/CostViewSwitch";
 import {
   calcCarCost,
   calcMonthlyOpExFromAnnual,
@@ -415,8 +416,12 @@ const Home = () => {
       exit={{ opacity: 0, filter: "blur(8px)" }}
       transition={{ duration: 0.3 }}
     >
-      <div ref={reportRef} className="max-w-2xl w-full">
-        <Card className="w-full">
+      <div className="max-w-2xl w-full">
+        <div className="mb-4 flex justify-center">
+          <CostViewSwitch />
+        </div>
+        <div ref={reportRef} className="w-full">
+          <Card className="w-full">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
             <Typography.Title level={2} className="!mb-0">
               汽车综合使用成本计算器
@@ -960,7 +965,8 @@ const Home = () => {
               </div>
             </div>
           )}
-        </Card>
+          </Card>
+        </div>
       </div>
     </motion.div>
   );

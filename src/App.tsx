@@ -1,5 +1,6 @@
 import { Route, Routes, useLocation } from "react-router-dom";
 import Home from "@/pages/home/Home.tsx";
+import UsedCarHome from "@/pages/home/UsedCarHome.tsx";
 import "./App.css";
 import { AnimatePresence } from "motion/react";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
@@ -27,6 +28,7 @@ function AppContent() {
     <AnimatePresence mode="wait">
       <Routes location={location} key={location.pathname}>
         <Route path="/" element={<Home />} />
+        <Route path="/used" element={<UsedCarHome />} />
       </Routes>
     </AnimatePresence>
   );
