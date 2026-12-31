@@ -1,6 +1,7 @@
 import { Route, Routes, useLocation } from "react-router-dom";
 import Home from "@/pages/home/Home.tsx";
 import UsedCarHome from "@/pages/home/UsedCarHome.tsx";
+import UsageCostHome from "@/pages/home/UsageCostHome.tsx";
 import "./App.css";
 import { AnimatePresence } from "motion/react";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
@@ -29,6 +30,7 @@ function AppContent() {
       <Routes location={location} key={location.pathname}>
         <Route path="/" element={<Home />} />
         <Route path="/used" element={<UsedCarHome />} />
+        <Route path="/usage" element={<UsageCostHome />} />
       </Routes>
     </AnimatePresence>
   );
