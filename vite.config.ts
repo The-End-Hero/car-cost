@@ -4,7 +4,7 @@ import zipPack from "vite-plugin-zip-pack";
 import { ViteImageOptimizer } from "vite-plugin-image-optimizer";
 import path from "path";
 import { viteVersionPlugin } from "@xiping/vite-version";
-import packageJSON from "./package.json";
+import packageJSON from "./package.json" with { type: "json" };
 import { VitePWA } from "vite-plugin-pwa";
 import tailwindcss from "@tailwindcss/vite";
 
@@ -92,7 +92,7 @@ export default defineConfig(({ mode }) => {
     ],
     resolve: {
       alias: {
-        "@": path.resolve(__dirname, "src"),
+        "@": path.resolve(import.meta.dirname, "src"),
       },
     },
   };
