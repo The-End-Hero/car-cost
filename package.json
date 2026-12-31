@@ -13,10 +13,10 @@
     "preinstall": "npx only-allow pnpm"
   },
   "dependencies": {
-    "@fontsource/noto-sans-sc": "^6.0.0",
+    "@fontsource/noto-sans-sc": "^6.0.1",
     "@tailwindcss/vite": "^4.3.5",
-    "@xiping/react-components": "^1.0.107",
-    "@zumer/snapdom": "^3.11.1",
+    "@xiping/react-components": "^1.0.108",
+    "@zumer/snapdom": "^3.12.0",
     "ahooks": "^3.11.0",
     "antd": "^6.7.5",
     "axios": "^1.23.0",
@@ -45,7 +45,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
-    "@xiping/vite-version": "^1.0.107",
+    "@xiping/vite-version": "^1.0.108",
     "autoprefixer": "^10.7.1",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
