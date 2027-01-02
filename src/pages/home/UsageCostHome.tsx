@@ -1,5 +1,13 @@
 import { motion } from "motion/react";
-import { Button, Card, Form, InputNumber, Statistic, Typography } from "antd";
+import {
+  Button,
+  Card,
+  Form,
+  InputNumber,
+  Statistic,
+  Switch,
+  Typography,
+} from "antd";
 import { useWatch } from "antd/es/form/Form";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
@@ -8,7 +16,11 @@ import { divide, round } from "mathjs";
 import { useThemeMode } from "@/hooks/useThemeMode";
 import { DESIGN_TOKENS } from "@/theme/tokens";
 import CostViewSwitch from "@/components/CostViewSwitch";
-import { calcUsageCost } from "@/utils/usageCost";
+import UsageFixedCostDetail from "@/components/UsageFixedCostDetail";
+import {
+  calcUsageCost,
+  calcUsageCostMileageScenarios,
+} from "@/utils/usageCost";
 
 const DEFAULT_ANALYSIS_YEARS = 5;
 const DEFAULT_INSURANCE = 5000;
@@ -42,7 +54,7 @@ const UsageCostHome = () => {
   const [form] = Form.useForm<FormValues>();
   const formValues = useWatch([], form) as FormValues | undefined;
 
-  const result = useMemo(() => {
+  const usage = useMemo(() => {
     const vals = formValues as Partial<FormValues> | undefined;
     if (!vals || typeof vals !== "object") return null;
     const analysisYears = vals.analysisYears ?? DEFAULT_ANALYSIS_YEARS;
@@ -68,7 +80,7 @@ const UsageCostHome = () => {
       return null;
     }
 
-    return calcUsageCost({
+    const input = {
       analysisYears,
       insurancePerYear,
       maintenancePerYear,
@@ -76,11 +88,25 @@ const UsageCostHome = () => {
       violationAccidentPerYear,
       mileagePerYear,
       energyCostPerKm,
-    });
+    };
+
+    return {
+      result: calcUsageCost(input),
+      scenarios: calcUsageCostMileageScenarios(input, [
+        0, 5000, 10000, 15000, 20000, mileagePerYear,
+      ]),
+    };
   }, [formValues]);
+
+  const result = usage?.result ?? null;
+  const mileageScenarios = usage?.scenarios ?? [];
+  const currentMileage = formValues?.mileagePerYear ?? DEFAULT_MILEAGE;
+  const currentEnergyCostPerKm =
+    formValues?.energyCostPerKm ?? DEFAULT_ENERGY_COST_PER_KM;
 
   const reportRef = useRef<HTMLDivElement>(null);
   const [isSavingReport, setIsSavingReport] = useState(false);
+  const [showFixedDetail, setShowFixedDetail] = useState(true);
   const lineChartRef = useRef<HTMLDivElement>(null);
   const pieChartRef = useRef<HTMLDivElement>(null);
   const { isDark } = useThemeMode();
@@ -388,6 +414,37 @@ const UsageCostHome = () => {
                     <Typography.Text type="secondary" className="text-xs block mt-1">
                       固定持有成本占比 {(fixedShare * 100).toFixed(1)}%；不包含购车款、贷款月供、购置税、折旧、残值与理财机会成本。
                     </Typography.Text>
+                  </Card>
+                </div>
+
+                <div className="mt-4">
+                  <Card
+                    size="small"
+                    title="固定成本明细与最低年成本"
+                    extra={
+                      <span className="inline-flex items-center gap-2 text-sm">
+                        <span className="text-gray-500 dark:text-[var(--text-tertiary)]">
+                          详细分析
+                        </span>
+                        <Switch
+                          checked={showFixedDetail}
+                          onChange={setShowFixedDetail}
+                        />
+                      </span>
+                    }
+                  >
+                    {showFixedDetail ? (
+                      <UsageFixedCostDetail
+                        result={result}
+                        scenarios={mileageScenarios}
+                        energyCostPerKm={currentEnergyCostPerKm}
+                        currentMileage={currentMileage}
+                      />
+                    ) : (
+                      <Typography.Text type="secondary">
+                        打开“详细分析”可查看最低年持有成本、固定支出构成与不同里程下的年成本对比。
+                      </Typography.Text>
+                    )}
                   </Card>
                 </div>
 

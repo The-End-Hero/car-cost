@@ -42,6 +42,27 @@ export interface UsageCostBreakdownItem {
   share: number;
 }
 
+export type UsageCostFixedBreakdownKey = Exclude<
+  UsageCostBreakdownKey,
+  "energy"
+>;
+
+export interface UsageCostFixedBreakdownItem {
+  key: UsageCostFixedBreakdownKey;
+  /** 展示名称 */
+  name: string;
+  /** 每年金额（元/年） */
+  annual: number;
+  /** 月均金额（元/月） */
+  monthly: number;
+  /** 持有期合计金额（元） */
+  total: number;
+  /** 占年固定持有成本的比例 0~1 */
+  shareOfFixed: number;
+  /** 占持有期总使用成本的比例 0~1 */
+  shareOfTotal: number;
+}
+
 export interface UsageCostYearPoint {
   year: number;
   /** 当年现金流出（元） */
@@ -55,7 +76,7 @@ export interface UsageCostYearPoint {
 }
 
 export interface UsageCostResult {
-  /** 年固定持有成本（保险 + 保养维修 + 停车 + 事故违章） */
+  /** 年固定持有成本（保险 + 保养维修 + 停车 + 事故违章），也是年里程为 0 时的最低年持有成本 */
   annualFixedCost: number;
   /** 年能源费用（里程 × 每公里能源费用） */
   annualEnergyCost: number;
@@ -87,8 +108,25 @@ export interface UsageCostResult {
   totalViolationAccident: number;
   /** 费用构成（按持有期金额从大到小排序，过滤金额为 0 的项目） */
   breakdown: UsageCostBreakdownItem[];
+  /** 固定持有成本明细（按年金额从大到小排序，保留金额为 0 的固定项目） */
+  fixedBreakdown: UsageCostFixedBreakdownItem[];
   /** 逐年累计现金流出（含第 0 年，便于绘图） */
   yearly: UsageCostYearPoint[];
+}
+
+export interface UsageCostMileageScenario {
+  /** 年里程（公里） */
+  mileagePerYear: number;
+  /** 年固定持有成本（元/年，与里程无关） */
+  annualFixedCost: number;
+  /** 年能源费用（元/年） */
+  annualEnergyCost: number;
+  /** 年使用成本（元/年） */
+  annualUsageCost: number;
+  /** 每公里使用成本（元/公里，里程为 0 时为 0） */
+  usageCostPerKm: number;
+  /** 固定持有成本占年使用成本的比例 0~1；年使用成本为 0 时为 0 */
+  fixedCostShare: number;
 }
 
 /**
@@ -187,6 +225,45 @@ export function calcUsageCost(input: UsageCostInput): UsageCostResult {
     .map((item) => ({ ...item, share: shareOf(item.total) }))
     .sort((a, b) => b.total - a.total);
 
+  const fixedBreakdown: UsageCostFixedBreakdownItem[] = (
+    [
+      {
+        key: "insurance",
+        name: "保险",
+        annual: safeInsurance,
+        total: totalInsurance,
+      },
+      {
+        key: "maintenance",
+        name: "保养维修",
+        annual: safeMaintenance,
+        total: totalMaintenance,
+      },
+      {
+        key: "parking",
+        name: "停车",
+        annual: safeParking,
+        total: totalParking,
+      },
+      {
+        key: "violationAccident",
+        name: "事故违章",
+        annual: safeViolationAccident,
+        total: totalViolationAccident,
+      },
+    ] as Array<Omit<UsageCostFixedBreakdownItem, "monthly" | "shareOfFixed" | "shareOfTotal">>
+  )
+    .map((item) => ({
+      ...item,
+      monthly: divide(item.annual, 12) as number,
+      shareOfFixed:
+        annualFixedCost > 0
+          ? (divide(item.annual, annualFixedCost) as number)
+          : 0,
+      shareOfTotal: shareOf(item.total),
+    }))
+    .sort((a, b) => b.annual - a.annual);
+
   const yearly: UsageCostYearPoint[] = [
     {
       year: 0,
@@ -223,6 +300,39 @@ export function calcUsageCost(input: UsageCostInput): UsageCostResult {
     totalParking,
     totalViolationAccident,
     breakdown,
+    fixedBreakdown,
     yearly,
   };
+}
+
+/**
+ * 计算一组年里程场景下的成本对比（去重并按里程升序排列）。
+ * 用于展示 0 里程最低持有成本，以及能源费用随里程增加的变化。
+ */
+export function calcUsageCostMileageScenarios(
+  input: UsageCostInput,
+  mileages: number[]
+): UsageCostMileageScenario[] {
+  const uniqueMileages = Array.from(
+    new Set(
+      mileages
+        .filter((mileage) => Number.isFinite(mileage))
+        .map((mileage) => max(0, mileage) as number)
+    )
+  ).sort((a, b) => a - b);
+
+  return uniqueMileages.map((mileage) => {
+    const result = calcUsageCost({ ...input, mileagePerYear: mileage });
+    return {
+      mileagePerYear: mileage,
+      annualFixedCost: result.annualFixedCost,
+      annualEnergyCost: result.annualEnergyCost,
+      annualUsageCost: result.annualUsageCost,
+      usageCostPerKm: result.usageCostPerKm,
+      fixedCostShare:
+        result.annualUsageCost > 0
+          ? (divide(result.annualFixedCost, result.annualUsageCost) as number)
+          : 0,
+    };
+  });
 }

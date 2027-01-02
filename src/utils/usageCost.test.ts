@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcUsageCost } from "./usageCost";
+import { calcUsageCost, calcUsageCostMileageScenarios } from "./usageCost";
 
 describe("usageCost 纯使用成本计算", () => {
   const baseInput = {
@@ -136,5 +136,90 @@ describe("usageCost 纯使用成本计算", () => {
 
     expect(result.annualUsageCost).toBe(3000 + 5000);
     expect(result.totalUsageCost).toBe(16000);
+  });
+
+  it("固定持有成本明细应包含四项固定支出及其月均、占比与持有期合计", () => {
+    const result = calcUsageCost(baseInput);
+
+    expect(result.fixedBreakdown.map((item) => item.key)).toEqual([
+      "insurance",
+      "maintenance",
+      "parking",
+      "violationAccident",
+    ]);
+    expect(result.fixedBreakdown[0]).toMatchObject({
+      name: "保险",
+      annual: 5000,
+      total: 25000,
+    });
+    expect(result.fixedBreakdown[0]?.monthly).toBeCloseTo(5000 / 12, 10);
+    expect(result.fixedBreakdown[0]?.shareOfFixed).toBeCloseTo(5000 / 8200, 10);
+    expect(result.fixedBreakdown[0]?.shareOfTotal).toBeCloseTo(25000 / 77000, 10);
+    expect(
+      result.fixedBreakdown.reduce((sum, item) => sum + item.shareOfFixed, 0)
+    ).toBeCloseTo(1, 10);
+  });
+
+  it("固定成本为 0 时，固定明细占比应为 0 且不产生 NaN", () => {
+    const result = calcUsageCost({
+      analysisYears: 3,
+      mileagePerYear: 10000,
+      energyCostPerKm: 0.5,
+    });
+
+    expect(result.fixedBreakdown).toHaveLength(4);
+    for (const item of result.fixedBreakdown) {
+      expect(item.annual).toBe(0);
+      expect(item.monthly).toBe(0);
+      expect(item.shareOfFixed).toBe(0);
+      expect(item.shareOfTotal).toBe(0);
+    }
+  });
+
+  it("里程场景应按里程升序、去重，并正确反映 0 里程最低成本", () => {
+    const scenarios = calcUsageCostMileageScenarios(baseInput, [
+      12000,
+      0,
+      10000,
+      12000,
+    ]);
+
+    expect(scenarios.map((item) => item.mileagePerYear)).toEqual([
+      0, 10000, 12000,
+    ]);
+    expect(scenarios[0]).toMatchObject({
+      annualFixedCost: 8200,
+      annualEnergyCost: 0,
+      annualUsageCost: 8200,
+      usageCostPerKm: 0,
+      fixedCostShare: 1,
+    });
+    expect(scenarios[1]).toMatchObject({
+      annualEnergyCost: 6000,
+      annualUsageCost: 14200,
+    });
+    expect(scenarios[1]?.fixedCostShare).toBeCloseTo(8200 / 14200, 10);
+    expect(scenarios[2]).toMatchObject({
+      annualEnergyCost: 7200,
+      annualUsageCost: 15400,
+    });
+    expect(scenarios[2]?.usageCostPerKm).toBe(1.28);
+  });
+
+  it("全部费用为 0 时，里程场景的固定成本占比应为 0", () => {
+    const scenarios = calcUsageCostMileageScenarios(
+      {
+        analysisYears: 3,
+        mileagePerYear: 10000,
+        energyCostPerKm: 0,
+      },
+      [0, 10000]
+    );
+
+    expect(scenarios).toHaveLength(2);
+    for (const scenario of scenarios) {
+      expect(scenario.fixedCostShare).toBe(0);
+      expect(scenario.annualUsageCost).toBe(0);
+    }
   });
 });
