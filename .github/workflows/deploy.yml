@@ -17,12 +17,10 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: "24"
+          node-version: "26"
       - name: Install pnpm
         uses: pnpm/action-setup@v5
-        with:
-          # 与 packageManager / 本地开发一致，避免 `latest` 在 CI 与本地行为不一致
-          version: 10
+        # 不指定 version，使用 package.json 中的 packageManager，保证与本地开发一致
 
       - name: Install dependencies
         run: pnpm install
