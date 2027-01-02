@@ -18,6 +18,8 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: "26"
+          # pnpm 由下一步的 pnpm/action-setup 安装，此处禁用 setup-node 自动 pnpm 缓存
+          package-manager-cache: false
       - name: Install pnpm
         uses: pnpm/action-setup@v5
         # 不指定 version，使用 package.json 中的 packageManager，保证与本地开发一致
